@@ -9,10 +9,7 @@ import CodeExportModal from "./components/codeExportModal";
 import { StyleSheetManager } from "styled-components";
 import tailwindStyle from "tailwindcss/tailwind.css?inline";
 import formatSpec from "./utils/formatSpec";
-import { getDataFromKernelBySql } from "./dataSource";
-
-import initDslParser from "@kanaries/gw-dsl-parser";
-import wasmPath from "@kanaries/gw-dsl-parser/gw_dsl_parser_bg.wasm?url";
+import { getDataFromKernel } from "./dataSource";
 
 const App: React.FC<IAppProps> = observer((propsIn) => {
     const { dataSource, visSpec, rawFields, toolbarExclude, useKernel, ...props } = propsIn;
@@ -31,18 +28,18 @@ const App: React.FC<IAppProps> = observer((propsIn) => {
     };
 
     if (useKernel) {
-        const { endpointPath, fieldMetas } = propsIn;
+        const { endpointPath, kernelToken, ...widgetProps } = propsIn;
         return (
             <React.StrictMode>
                 <div className="h-full w-full overflow-y-scroll font-sans">
                     <CodeExportModal open={exportOpen} setOpen={setExportOpen} globalStore={storeRef} />
                     <GraphicWalker
-                        {...props}
+                        {...widgetProps}
                         storeRef={storeRef}
                         toolbar={toolbarConfig}
                         fields={rawFields}
                         chart={specList}
-                        computation={getDataFromKernelBySql(fieldMetas, endpointPath)}
+                        computation={getDataFromKernel(endpointPath, kernelToken)}
                         defaultConfig={{ config: { timezoneDisplayOffset: 0 } }}
                     />
                 </div>
@@ -72,25 +69,11 @@ const GWalkR = (props: IAppProps, id: string) => {
 
         const root = createRoot(shadowRoot);
 
-        if (props.useKernel) {
-            initDslParser(wasmPath)
-                .then(() => {
-                    root.render(
-                        <StyleSheetManager target={shadowRoot}>
-                            <App {...props} />
-                        </StyleSheetManager>
-                    );
-                })
-                .catch((e) => {
-                    console.error(e);
-                });
-        } else {
-            root.render(
-                <StyleSheetManager target={shadowRoot}>
-                    <App {...props} />
-                </StyleSheetManager>
-            );
-        }
+        root.render(
+            <StyleSheetManager target={shadowRoot}>
+                <App {...props} />
+            </StyleSheetManager>
+        );
     }
     // If you want to execute GWalkR after the document has loaded, you can do it here.
     // But remember, you will need to provide the 'props' and 'id' parameters.

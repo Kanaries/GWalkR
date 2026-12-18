@@ -13,24 +13,6 @@ gwalkr_kernel <- function(data, lang, dark, rawFields, visConfig, toolbarExclude
   cat("GWalkR kernel mode initialized...\n")
   cat("Note: The console is unavailable while running a Shiny app. You can stop the app to use the console.\n")
 
-  filter_func <- function(data, req) {
-    query <- parseQueryString(req$QUERY_STRING)
-
-    res <- duckdb_get_data(query$sql)
-    res <- convert_timestamps_in_df(res)
-
-    json <- toJSON(
-      res,
-      auto_unbox = TRUE
-    )
-
-    httpResponse(
-      status = 200L,
-      content_type = "application/json",
-      content = json
-    )
-  }
-
   app_options <- if (exists(".rs.invokeShinyPaneViewer")) {
     c(launch.browser = .rs.invokeShinyPaneViewer)
   } else {
@@ -46,14 +28,11 @@ gwalkr_kernel <- function(data, lang, dark, rawFields, visConfig, toolbarExclude
     ),
 
     server = function(input, output, session) {
-      path <- session$registerDataObj(
-        "GWALKR",
-        NULL,
-        filter_func
-      )
-
-      duckdb_register_con(data)
-      fieldMetas <- duckdb_get_field_meta()
+      con <- kernel_connection(data, session)
+      token <- openssl::base64_encode(openssl::rand_bytes(32))
+      path <- session$registerDataObj("GWALKR", NULL, function(data, req) {
+        kernel_response(con, token, req)
+      })
 
       x = list(
         rawFields = rawFields,
@@ -62,7 +41,7 @@ gwalkr_kernel <- function(data, lang, dark, rawFields, visConfig, toolbarExclude
         dark = dark,
         toolbarExclude = toolbarExclude,
         useKernel = TRUE,
-        fieldMetas = fieldMetas,
+        kernelToken = token,
         endpointPath = path
       )
 
@@ -75,15 +54,25 @@ gwalkr_kernel <- function(data, lang, dark, rawFields, visConfig, toolbarExclude
           height = '100%'
         )
       })
-      session$onSessionEnded(function() {
-        cat("GwalkR closed")
-        duckdb_unregister_con()
-        stopApp()
-      })
     },
 
     options = app_options
   )
 
-  if (interactive()) app
+  app
+}
+
+kernel_response <- function(con, token, req) {
+  reply <- function(status, body = "{}") {
+    httpResponse(status, "application/json", body, headers = list("Cache-Control" = "no-store"))
+  }
+  if (!identical(req$HTTP_X_GWALKR_TOKEN, token)) return(reply(403L))
+  if (!identical(req$REQUEST_METHOD, "POST")) return(reply(405L))
+  tryCatch({
+    body <- req$rook.input$read(65537L)
+    if (length(body) > 65536L) return(reply(413L))
+    payload <- jsonlite::parse_json(rawToChar(body), simplifyVector = FALSE)
+    result <- kernel_query(con, payload)
+    reply(200L, toJSON(convert_timestamps_in_df(result), auto_unbox = TRUE))
+  }, error = function(e) reply(400L))
 }
