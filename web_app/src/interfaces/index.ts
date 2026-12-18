@@ -12,7 +12,7 @@ export interface IAppPropsBase {
 
 export interface IAppPropsWithKernel extends IAppPropsBase {
     useKernel: true;
-    fieldMetas: { key: string; type: string }[];
+    kernelToken: string;
     endpointPath: string;
 }
 
